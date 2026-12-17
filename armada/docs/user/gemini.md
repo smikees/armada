@@ -42,8 +42,8 @@ one of these should use a compatible engine; ARMADA explains the unsupported req
 
 ## Usage and limits
 
-The Overview header shows Gemini alongside Codex and Claude. Week and Session percentages appear
-only for windows the provider reports; missing windows remain gray. Pending readings show dots.
+The Overview header shows Gemini alongside Codex and Claude. The **5h** and **7d** columns show
+a dash when a reading is missing or stale. Pending readings show dots.
 These are account-wide limits, including activity outside ARMADA.
 Readings are cached for five minutes and remain visible during background refreshes.
 

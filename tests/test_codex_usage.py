@@ -92,7 +92,7 @@ def test_dashboard_renders_openai_without_calling_cli(tmp_path, monkeypatch):
     assert 'id="mc-hdr-openai-limits"' not in html
     assert 'data-codex-enabled="true"' in html and 'Subscription limits' in html
     header = html[html.index('id="mc-ovh"'):].split('>', 1)[0]
-    assert 'height:76px' in header and 'height:auto' not in header
+    assert 'min-height:148px' in header and 'height:auto' not in header
 
 
 def test_limits_timeout_terminates_silent_process(tmp_path, monkeypatch):

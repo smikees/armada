@@ -37,19 +37,19 @@ def realm(tmp_path):
 
 # --------------------------------------------------------------------------- the header's height
 
-def test_the_header_has_a_fixed_height(realm):
+def test_the_header_reserves_space_for_all_providers(realm):
     html = P.render_dashboard(reader.read(str(realm)), realm)
     ovh = html[html.index('id="mc-ovh"'):]
     ovh = ovh[:ovh.index(">")]
-    assert "height:76px" in ovh and "box-sizing:border-box" in ovh
+    assert "min-height:148px" in ovh and "box-sizing:border-box" in ovh
 
 
-def test_the_limits_box_cannot_grow(realm):
-    """Four provider rows must fit the same space, whether loaded or unavailable."""
+def test_the_limits_box_reserves_rows_and_allows_larger_fonts(realm):
+    """Three provider rows must fit the same space, whether loaded or unavailable."""
     html = P.render_dashboard(reader.read(str(realm)), realm)
     box = html[html.index('id="mc-hdr-limits"'):]
     box = box[:box.index(">")]
-    assert "height:62px" in box and "overflow:hidden" in box
+    assert "min-height:134px" in box and "overflow:hidden" in box
 
 
 def test_a_kpi_cell_cannot_grow_or_wrap(realm):

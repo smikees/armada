@@ -24,12 +24,17 @@ the agent in Armada using the same server ID. Claude plugins are not transferred
 plugin integrations are not yet offered through Armada. The workspace sandbox still applies to
 files and commands.
 
-The Overview header shows **Subscription limits** for Codex, Claude and Gemini,
-each identified by its icon beside **Week** and **Session** rows. These limits cover
-your whole account, including use outside Armada. Readings are cached for five minutes and refresh
-in the background; the last reading stays visible while the next check runs. Percentages and
-reset countdowns appear only when available. Missing or stale values leave a gray bar without
-numbers; hover a row for the reason or the last reading's age.
+Overview shows a row for each provider. The top bars show the percentage of each
+account-wide budget used, including activity outside Armada. The blue bar under **5h**
+shrinks as the reset approaches. The blue bar under **7d** fills as the week passes.
+If weekly usage is ahead of the blue bar, you are using the budget faster than it renews.
+
+**Pace** divides weekly usage by the fraction of the week elapsed. Using 60% halfway
+through the week projects 120% at reset. **Reset** counts down to the weekly reset.
+The time bars and Pace require an exact reset time. Readings are cached for five minutes
+and refresh in the background. A dash means a reading is missing or stale. Hover over
+it for details.
+
 Codex only shows windows reported by your account; API-key logins may not report subscription
 limits. Token usage is recorded; API-equivalent estimates use the reported actual model and
 standard text rates. They are comparison figures, not subscription charges. Unreported accounting

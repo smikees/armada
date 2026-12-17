@@ -5,6 +5,9 @@ alone do not complete a product acceptance gate.
 
 ## Where things stand
 
+Version **0.99.167** is in preparation. Overview compares subscription usage with
+time left in the five-hour window and time elapsed in the weekly window.
+
 Version **0.99.166** is published: independent engine execution pools and
 latest-message positioning when opening threads or ministers. Local tests, Windows CI,
 packaged checks and public downloads are verified. [Release evidence](dev/RELEASE_0_99_166.md).

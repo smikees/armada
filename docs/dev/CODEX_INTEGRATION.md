@@ -118,13 +118,12 @@ does not silently recolor existing Claude badges.
 
 `codex_usage.py` reads account-wide quota through the authenticated CLI app-server's documented
 `account/rateLimits/read` request. It starts no model turn and does not read credentials. Requests
-have a deadline and one-minute shared cache. The Overview header shows Codex on the left and
-Claude on the right under Subscription limits, with an icon above each group's Week and Session
-rows in the existing 62px space.
-Windows are matched by duration, since primary can be weekly; multi-bucket responses keep their
-bucket selector. Missing or stale readings use gray bars without percentage/reset text, with the reason and last
-reading available on hover. Reference: [app-server](https://developers.openai.com/codex/app-server/).
-Each period label aligns with its bar; provider icons retain accessible names.
+have a deadline and one-minute shared cache. Overview reserves one row per provider, with an accessible
+logo and columns for 5h, 7d, Pace and Reset. The 5h timer shows time remaining.
+The weekly timer and Pace use the same elapsed fraction of the seven-day window.
+Windows are matched by duration because the primary one can be weekly. Multiple buckets
+retain their selector. Missing or stale readings show a dash with an accessible explanation.
+Reference: [app-server](https://developers.openai.com/codex/app-server/).
 Claude sign-out uses a dismissible floating notice, shown once per server session. The auth-status
 response carries a random session ID, and the browser remembers which session it has already shown.
 Polling, navigation and realm switches do not repeat it; sign-in stays available in Settings.

@@ -1621,20 +1621,19 @@ def _initial_header_limits(codex_enabled: bool) -> str:
     for provider in ('Codex', 'Claude', 'Gemini'):
         loading = provider != 'Codex' or codex_enabled
         rows = []
-        for period in ('Week', 'Session'):
+        for period in ('Session', 'Week'):
             rest = (f'<span class="mc-limit-loading" role="status" aria-label="Loading {provider} {period.lower()} limit">'
                     '<i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i></span>'
-                    if loading else '<span class="mc-limit-bar" role="img" aria-label="Codex is not enabled for this realm."></span><span class="mc-limit-unavailable">Not reported</span>')
+                    if loading else '<span title="Codex is not enabled for this realm.">—</span>')
             rows.append(f'<div class="mc-limit-row {"is-loading" if loading else "is-unavailable"}"'
                         f'{" aria-busy=\"true\"" if loading else ""}>'
                         f'{rest}</div>')
         groups.append(f'<div class="mc-limit-group {"is-loading" if loading else "is-inactive"}" role="group" '
-                      f'aria-label="{provider} subscription limits"><div class="mc-limit-group-head">'
+                      f'aria-label="{provider} subscription limits">'
                       f'<span class="mc-limit-provider" role="img" aria-label="{provider}" title="{provider}">'
-                      f'{_provider_logo(provider.lower(),16, provider.lower() in connected)}</span></div>{"".join(rows)}</div>')
-    return ('<div class="mc-limits-title">Subscription limits</div><div class="mc-limit-groups">'
-            '<div class="mc-limit-periods" aria-hidden="true"><span class="mc-limit-label">Week</span>'
-            '<span class="mc-limit-label">Session</span></div>'+''.join(groups)+'</div>')
+                      f'{_provider_logo(provider.lower(),20, provider.lower() in connected)}</span>{"".join(rows)}</div>')
+    return ('<div class="mc-limit-periods"><span></span><span>5h</span><span>7d</span>'
+            '<span>Pace</span><span>Reset</span></div><div class="mc-limit-groups">'+''.join(groups)+'</div>')
 
 
 def render_dashboard(realm, realm_root, dark: bool = False) -> str:
@@ -1719,19 +1718,19 @@ def render_dashboard(realm, realm_root, dark: bool = False) -> str:
  <!-- The header's shadow is its edge, so the box has to reach both window edges or the shadow
       stops short on one side. The parent indents by 24px on the left, so this pulls back out and
       re-pays the same 24px as padding: content unmoved, shadow symmetric. -->
- <!-- Fixed height. Everything in this bar except the title arrives after the page does — the KPI
+ <!-- Reserve the full height before loading. Everything in this bar except the title arrives after the page does — the KPI
       values come from a usage fetch, the limit bars from another — so the bar grew as each landed
       and shoved the grid down under it, twice, a second or two apart. Pinning it means the late
       content fills a space that was already the right size. -->
- <div id="mc-ovh" style="display:flex;align-items:flex-start;gap:14px;padding:0 24px 14px;margin-left:-24px;margin-right:-24px;height:76px;flex-shrink:0;box-sizing:border-box;position:relative;z-index:2;transition:box-shadow .18s ease">
+ <div id="mc-ovh" style="display:flex;align-items:center;gap:14px;padding:0 24px 14px;margin-left:-24px;margin-right:-24px;min-height:148px;flex-shrink:0;box-sizing:border-box;position:relative;z-index:2;transition:box-shadow .18s ease">
   <div style="display:flex;flex-direction:column;line-height:1.05">
    <h2 style="font-family:var(--font-heading);font-size:28px;margin:0">Overview</h2>
    <span style="font-family:var(--font-body);font-weight:400;font-size:11px;letter-spacing:.08em;
     text-transform:uppercase;color:var(--text-soft);margin-top:3px">Dashboard</span></div>
   {_overview_kpis(realm, realm_root)}
-  <!-- Three providers share the same 62px as the KPIs; fetching limits cannot grow the header. -->
+  <!-- Reserve the labels and three provider rows while readings load. -->
   <div id="mc-hdr-limits" style="display:flex;flex-direction:column;justify-content:flex-start;
-   height:62px;overflow:hidden" data-codex-enabled="{str(has_codex).lower()}" data-app-session="{provider_limits.SESSION_ID}">
+   min-height:134px;overflow:hidden" role="group" aria-label="Subscription limits" data-codex-enabled="{str(has_codex).lower()}" data-app-session="{provider_limits.SESSION_ID}">
    {_initial_header_limits(has_codex)}</div>
   <div style="margin-left:auto;display:flex;gap:8px;flex-shrink:0">
    <button id="mc-addwidget" class="btn btn-secondary" onclick="mcAddWidget()">{addicon}&nbsp;Manage widgets</button></div>

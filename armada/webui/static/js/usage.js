@@ -24,7 +24,7 @@ function uKey(mode,win,by){return "mc_uc_u_v2_"+mode+"_"+win+"_"+(by||"agents");
 async function fetchUsage(mode,win,by,force){const k=uKey(mode,win,by);
   if(!force){const c=cacheGet(k);if(c)return c;}
   try{const r=await(await fetch("/api/usage?mode="+mode+"&window="+win+"&by="+(by||"agents"))).json();if(r&&!r.error)cacheSet(k,r);return r;}catch(e){return {error:String(e)};}}
-// Real account-wide subscription usage. Missing readings stay visible as gray placeholders.
+// Real account-wide subscription usage. Dashes distinguish missing readings from zero usage.
 const limitsRequests={};
 function fetchProviderLimits(provider,key,force){
   const cached=!force&&cacheGet(key,LIMITS_TTL);if(cached)return Promise.resolve(cached);
@@ -50,51 +50,100 @@ function fetchProviderLimits(provider,key,force){
   limitsRequests[provider]=request;request.finally(()=>{delete limitsRequests[provider];});return request;
 }
 function fetchLimits(force){return fetchProviderLimits('claude','mc_uc_lim_v3',force);}
-// Armada II supplies its own fills; other themes retain their original thresholds/colors.
-function limClr(p){return p>=90?"var(--limit-high,var(--status-bad))":p>=70?"var(--limit-mid,var(--status-warn))":p>=50?"var(--limit-mid,var(--color-accent-2))":"var(--limit-low,var(--color-accent-2))";}
 // How old a reading is, in the fewest words that stay honest.
 function limAge(s){const m=Math.floor((s||0)/60);if(m<60)return Math.max(m,1)+" min ago";
   const h=Math.floor(m/60);return h<48?h+"h ago":Math.floor(h/24)+"d ago";}
 function fetchCodexLimits(force){return fetchProviderLimits('codex','mc_uc_openai_lim_v3',force);}
-function limitRowHTML(provider,period,w,d){
-  if(d&&d.loading)return '<div class="mc-limit-row is-loading" aria-busy="true">'
+const FIVE_HOURS=5*3600000, WEEK=7*24*3600000;
+function resetLabel(ms){
+  const minutes=Math.floor(ms/60000), hours=Math.floor(minutes/60);
+  if(hours>=24)return Math.floor(hours/24)+'d '+hours%24+'h';
+  if(hours)return hours+'h '+minutes%60+'m';
+  return minutes?minutes+'m':'<1m';
+}
+function limitReading(provider,period,w,d,now){
+  const known=Number.isFinite(w?.pct);
+  const pct=known?Math.max(0,Math.min(100,w.pct)):null;
+  const left=w?.resets_at?Date.parse(w.resets_at)-now:NaN;
+  let reason=d?.message||provider+' usage is unavailable right now.';
+  if(d?.stale&&known)reason='Last reading: '+pct+'%, '+limAge(d.age_sec)+'. '+reason;
+  else if(d?.available&&!w)reason=provider+' does not report a '+period.toLowerCase()+' limit for this account.';
+  else if(left<=0)reason='Reset reached. Waiting for the next reading.';
+  if(d?.loading||!d?.available||d.stale||!known||left<=0)return {reason,loading:d?.loading};
+  const duration=period==='Week'?WEEK:FIVE_HOURS;
+  if(left>duration)return {pct};
+  // Derive progress only from an absolute reset. A rounded duration is display-only.
+  if(!Number.isFinite(left))return {pct,reset:w.resets_in};
+  return {pct,remaining:left/duration,elapsed:(duration-left)/duration,reset:resetLabel(left)};
+}
+function limitTrack(pct,color,label){
+  return '<span class="mc-limit-bar '+color+'" '+(label?'role="meter" aria-label="'+esc(label)
+    +'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pct+'"':'aria-hidden="true"')
+    +'><i style="width:'+Math.min(100,pct)+'%"></i></span>';
+}
+function limitRowHTML(provider,period,reading){
+  if(reading.loading)return '<div class="mc-limit-row is-loading" aria-busy="true">'
     +'<span class="mc-limit-loading" role="status" aria-label="Loading '+provider+' '+period.toLowerCase()+' limit">'
     +'<i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i></span></div>';
-  const known=w&&typeof w.pct==='number'&&Number.isFinite(w.pct);
-  const available=!!(d&&d.available&&!d.stale&&known);
-  const p=known?Math.max(0,Math.min(100,w.pct)):null;
-  const reset=available&&w.resets_in?w.resets_in:'';
-  let reason=(d&&d.message)||provider+' usage is unavailable right now.';
-  if(d&&d.stale&&known)reason='Last reading: '+p+'%, '+limAge(d.age_sec)+'. '+reason;
-  else if(d&&d.available&&!w)reason=provider+' does not report a '+period.toLowerCase()+' limit for this account.';
-  const description=provider+' · '+period+' · '+(available?p+'% used'+(reset?' · Reset in '+reset:''):reason);
-  return '<div class="mc-limit-row'+(available?'':' is-unavailable')+'" title="'+esc(description)+'"'+(available?'':' tabindex="0"')+'>'
-    +'<span class="mc-limit-bar" role="'+(available?'meter':'img')+'" aria-label="'+esc(description)+'"'
-    +(available?' aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+p+'"':'')+'>'
-    +(available?'<i style="width:'+p+'%;background:'+limClr(p)+'"></i>':'')+'</span>'
-    +(available?'<span class="mc-limit-text"><span class="mc-limit-pct">'+p+'%</span>'
-      +(reset?'<span class="mc-limit-reset" title="Reset in '+esc(reset)+'">Reset in '+esc(reset)+'</span>':'')+'</span>':
-      '<span class="mc-limit-unavailable">'+(d&&d.stale&&known?p+'% · last reading':d&&d.reason==='disconnected'?'Disconnected':'Not reported')+'</span>')+'</div>';
+  const {pct,reset,remaining,elapsed,reason}=reading;
+  const prefix=provider+' · '+period+' · ';
+  if(reason)return '<div class="mc-limit-row is-unavailable" tabindex="0" title="'+esc(prefix+reason)
+    +'" aria-label="'+esc(prefix+reason)+'">—</div>';
+  let description=prefix+pct+'% used'+(reset?' · Reset in '+reset:'');
+  let timer='';
+  if(Number.isFinite(remaining)){
+    const weekly=period==='Week';
+    const amount=+(100*(weekly?elapsed:remaining)).toFixed(2);
+    const label=weekly?'7d time elapsed':'5h time remaining';
+    description+=' · '+label+' '+amount+'%';
+    timer=limitTrack(amount,'is-time',provider+' · '+label+(weekly?'':' · '+reset));
+  }
+  return '<div class="mc-limit-row" title="'+esc(description)+'">'
+    +'<span class="mc-limit-pct">'+pct+'%</span>'
+    +limitTrack(pct,pct>=100?'is-over':pct>=80?'is-high':'is-normal',description)+timer+'</div>';
 }
-function headerLimitsHTML(claude,codex,bucket,gemini){
-  const groups=codex&&codex.available&&Array.isArray(codex.groups)?codex.groups:[];
+function weeklyDetails(provider,week){
+  if(week.loading)return '';
+  // Weekly percent used / fraction of this seven-day window already elapsed.
+  const pace=week.elapsed>0?week.pct/week.elapsed:NaN;
+  let content='—';
+  if(Number.isFinite(pace)){
+    const rounded=Math.round(pace);
+    const text=rounded>999?'&gt;999':rounded;
+    const label=provider+' · 7d pace · '+rounded+'% of weekly budget projected at this rate';
+    content='<span class="mc-limit-pct" title="'+esc(label)+'" aria-label="'+esc(label)+'">'
+      +(rounded>100?'↗ ':'')+text+'%</span>'+limitTrack(rounded,rounded>100?'is-over':'is-normal');
+  }
+  return '<div class="mc-limit-pace">'+content+'</div>'
+    +'<div class="mc-limit-week-end">'+(week.reset?'<span class="mc-limit-reset" title="Weekly reset in '+esc(week.reset)+'">'+esc(week.reset)+'</span>':'—')+'</div>';
+}
+function headerLimitsHTML(claude,codex,bucket,gemini,now=Date.now()){
+  const groups=codex?.available&&Array.isArray(codex.groups)?codex.groups:[];
   const g=groups.find(g=>g.id===bucket)||groups[0];
-  const windows=g&&Array.isArray(g.windows)?g.windows:[];
-  // Primary can be weekly (and secondary null). Classify by duration, never array position.
-  const weekly=windows.find(w=>w.window_minutes===10080||w.label==='Weekly');
-  const session=windows.find(w=>w.window_minutes>0&&w.window_minutes<1440||w.label==='5h window');
+  const windows=Array.isArray(g?.windows)?g.windows:[];
+  // Primary can be weekly. A different short window is not a five-hour budget.
+  const weekly=windows.find(w=>w.window_minutes===10080||(!w.window_minutes&&w.label==='Weekly'));
+  const session=windows.find(w=>w.window_minutes===300||(!w.window_minutes&&w.label==='5h window'));
   let select='';
-  if(groups.length>1)select='<select class="mc-limit-bucket" aria-label="Codex usage bucket">'
+  if(groups.length>1)select='<select class="mc-limit-bucket" aria-label="Codex usage bucket" title="'+esc(g.name)+'">'
     +groups.map(x=>'<option value="'+esc(x.id)+'"'+(x.id===g.id?' selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select>';
-  return '<div class="mc-limits-title">Subscription limits'+select+'</div><div class="mc-limit-groups">'
-    +'<div class="mc-limit-periods" aria-hidden="true"><span class="mc-limit-label">Week</span><span class="mc-limit-label">Session</span></div>'
-    +[['Codex',weekly,session,codex],['Claude',claude&&claude.weekly,claude&&claude.session,claude],
-      ['Gemini',gemini&&gemini.weekly,null,gemini||{available:false,message:'Checking Gemini connection…'}]].map(([provider,week,session,d])=>
-      '<div class="mc-limit-group'+(d&&d.loading?' is-loading':!d||!(d.connected??d.available)?' is-inactive':'')+(d&&d.placeholder?' is-placeholder':'')+'" role="group" aria-label="'+provider+' subscription limits"'+(d&&d.loading?' aria-busy="true"':'')+(d&&d.placeholder?' title="Gemini support is planned; not available yet."':'')+'>'
-      +'<div class="mc-limit-group-head"><span class="mc-limit-provider" role="img" aria-label="'+provider+'" title="'+provider+'">'
-      +(window.mcProviderLogo?window.mcProviderLogo(provider.toLowerCase(),16,!!(d&&(d.connected??d.available))):window.mcIcon(provider.toLowerCase(),16))+'</span></div>'
-      +limitRowHTML(provider,'Week',week,d)+limitRowHTML(provider,'Session',session,d)+'</div>').join('')+'</div>';
+  const rows=[['Codex',weekly,session,codex],['Claude',claude?.weekly,claude?.session,claude],
+    ['Gemini',gemini?.weekly,null,gemini||{available:false,message:'Checking Gemini connection…'}]];
+  return '<div class="mc-limit-periods"><span>'+select+'</span>'
+    +'<span title="5h budget used · Blue bar shows time remaining">5h</span>'
+    +'<span title="7d budget used · Blue bar shows time elapsed">7d</span>'
+    +'<span title="7d usage divided by the fraction of the week elapsed">Pace</span><span title="Time until the 7d reset">Reset</span></div>'
+    +'<div class="mc-limit-groups">'+rows.map(([provider,weekly,session,d])=>{
+      const week=limitReading(provider,'Week',weekly,d,now);
+      const short=limitReading(provider,'Session',session,d,now);
+      const connected=!!(d?.connected??d?.available);
+      return '<div class="mc-limit-group'+(d?.loading?' is-loading':!connected?' is-inactive':'')+'" role="group" aria-label="'+provider+' subscription limits"'+(d?.loading?' aria-busy="true"':'')+'>'
+        +'<span class="mc-limit-provider" role="img" aria-label="'+provider+'" title="'+provider+'">'
+        +(window.mcProviderLogo?window.mcProviderLogo(provider.toLowerCase(),20,connected):window.mcIcon(provider.toLowerCase(),20))+'</span>'
+        +limitRowHTML(provider,'Session',short)+limitRowHTML(provider,'Week',week)+weeklyDetails(provider,week)+'</div>';
+    }).join('')+'</div>';
 }
+
 let limitsData={},limitsGeneration=0;
 async function renderHeaderLimits(force){
   const el=document.getElementById('mc-hdr-limits');if(!el)return;
@@ -264,7 +313,7 @@ function init(){
   // Header KPI skeletons: if a Usage widget is present it fills them via render()->fixHeaderTotals;
   // otherwise (or if that fetch stalls) drop back to the server-embedded value so nothing stays loading.
   if(!usageWidgets.length)mcHeaderFallback();else setTimeout(mcHeaderFallback,4000);
-  renderHeaderLimits();                                 // Both providers share the same week/session layout.
+  renderHeaderLimits();                                 // Refresh countdowns even when the readings are cached.
   if(_wired)return; _wired=true;
   // refresh when the dashboard becomes visible again (e.g. back from Configure) or is restored from cache.
   // These are non-forcing, so within the cache window they repaint from cache (content stays put).

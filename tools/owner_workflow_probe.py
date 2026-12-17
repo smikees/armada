@@ -113,10 +113,14 @@ def run(output, *, system_jobs_only=False, appearance_only=False):
                     if type(self).mixed_limits:
                         from urllib.parse import parse_qs, urlsplit
                         provider = parse_qs(urlsplit(self.path).query).get('provider', ['claude'])[0]
-                        payload = {'claude': {'weekly': {'pct': 40}, 'session': {'pct': 93},
+                        from datetime import datetime, timedelta, timezone
+                        def reading(pct, hours):
+                            reset = datetime.now(timezone.utc) + timedelta(hours=hours)
+                            return {'pct': pct, 'resets_at': reset.isoformat()}
+                        payload = {'claude': {'weekly': reading(40, 126), 'session': reading(93, 3.75),
                                               'api_credit': {'spent_usd': 0, 'cap_usd': 100, 'reason': 'No API key configured.'}},
-                                   'codex': {'groups': [{'id': name, 'name': name, 'windows': [{'window_minutes': 10080, 'pct': 12}]} for name in ('codex', 'other')]},
-                                   'gemini': {'weekly': {'pct': 0}}}[provider]
+                                   'codex': {'groups': [{'id': name, 'name': name, 'windows': [{'window_minutes': 10080, **reading(12, 84)}]} for name in ('codex', 'other')]},
+                                   'gemini': {'weekly': reading(0, 84)}}[provider]
                         self._json(200, {'available': True, 'connected': True, **payload})
                     else:
                         self._json(200,{'available':False,'connected':True,'message':'Synthetic provider has not supplied a reading.'})
@@ -175,15 +179,52 @@ def run(output, *, system_jobs_only=False, appearance_only=False):
                 Fixture.capture_html += "<script>addEventListener('load',()=>document.querySelector("+json.dumps(focus)+").scrollIntoView({block:'center'}))</script>"
             width, height = json.loads(js('JSON.stringify([innerWidth,innerHeight])'))
             path = output.with_name(name+'.png')
-            subprocess.run([str(chrome), '--headless=new', '--disable-gpu', '--no-first-run',
-                '--disable-background-networking', '--disable-component-update', '--no-proxy-server',
-                '--user-data-dir='+str(home / ('chrome-'+name)), '--virtual-time-budget=1500',
-                f'--window-size={width},{height}', '--screenshot='+str(path),
-                local_auth.browser_url(base, '/probe-screenshot')], check=True, timeout=30,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+            if os.environ.get('ARMADA_NATIVE_CAPTURE') == '1':
+                # Render the same frozen DOM in an independent authenticated WebView2
+                # when a separate Chrome process is unavailable on the test machine.
+                from System import Action
+                from System.IO import MemoryStream
+                from Microsoft.Web.WebView2.Core import CoreWebView2CapturePreviewImageFormat
+                preview = webview.create_window('Synthetic screenshot', local_auth.browser_url(base, '/probe-screenshot'),
+                    width=width, height=height, frameless=True, hidden=True)
+                try:
+                    wait(lambda: app._browser_result(preview, "location.pathname==='/probe-screenshot' && document.readyState==='complete' && document.fonts.status==='loaded'", timeout=3), 'Screenshot DOM ready')
+                    from System.Drawing import Size
+                    def size_view():
+                        import ctypes
+                        form = preview.native
+                        form.ShowInTaskbar = False
+                        form.SetBounds(-30000, -30000, width, height)
+                        form.ClientSize = Size(width, height)
+                        # SW_SHOWNOACTIVATE lets the compositor paint offscreen without taking focus.
+                        ctypes.windll.user32.ShowWindow(ctypes.c_void_p(form.Handle.ToInt64()), 4)
+
+                    preview.native.Invoke(Action(size_view))
+                    wait(lambda: app._browser_result(preview, f"innerWidth==={width} && innerHeight==={height}", timeout=3), 'Screenshot viewport matches')
+                    if focus:
+                        app._browser_result(preview, "document.querySelector("+json.dumps(focus)+").scrollIntoView({block:'center'})", timeout=3)
+                    stream = MemoryStream()
+                    tasks = []
+                    def start_capture():
+                        tasks.append(preview.native.webview.CoreWebView2.CapturePreviewAsync(
+                            CoreWebView2CapturePreviewImageFormat.Png, stream))
+                    preview.native.Invoke(Action(start_capture))
+                    assert tasks[0].Wait(10000)
+                    path.write_bytes(bytes(stream.ToArray()))
+                    stream.Dispose()
+                    result['screenshot_renderer'] = 'WebView2 rendering native DOM at its logical viewport size'
+                finally:
+                    preview.destroy()
+            else:
+                subprocess.run([str(chrome), '--headless=new', '--disable-gpu', '--no-first-run',
+                    '--disable-background-networking', '--disable-component-update', '--no-proxy-server',
+                    '--user-data-dir='+str(home / ('chrome-'+name)), '--virtual-time-budget=1500',
+                    f'--window-size={width},{height}', '--screenshot='+str(path),
+                    local_auth.browser_url(base, '/probe-screenshot')], check=True, timeout=30,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+                result['screenshot_renderer'] = 'Headless Chromium rendering native DOM at its logical viewport size'
             assert path.is_file() and path.stat().st_size > 1000
             result['screenshots'].append(str(path))
-            result['screenshot_renderer'] = 'Headless Chromium rendering native DOM at its logical viewport size'
 
         def system_jobs_layout():
             nonlocal window
@@ -332,9 +373,12 @@ def run(output, *, system_jobs_only=False, appearance_only=False):
                     return
                 wait(lambda: js("document.querySelector('.mc-attention-summary').textContent.includes('job proposals')"), 'Attention links pending review')
                 wait(lambda: js("!!document.querySelector('.mc-w[data-id=activity] [data-activity-monitor]')&&!document.querySelector('#mc-ovh .mc-attention-summary')"),'Activity monitor owns attention outside the header')
-                wait(lambda: js("document.querySelectorAll('#mc-hdr-limits .mc-limit-unavailable').length===6&&[...document.querySelectorAll('#mc-hdr-limits .mc-limit-unavailable')].every(el=>el.textContent==='Not reported')"),'Missing subscription readings keep Not reported in every row')
-                assert js("[...document.querySelectorAll('#mc-hdr-limits .mc-limit-bar')].every(el=>getComputedStyle(el).borderTopStyle==='dashed'&&parseFloat(getComputedStyle(el).borderTopWidth)>=1&&el.getBoundingClientRect().width>0)")
-                result['checks'].append('Missing subscription readings retain dashed tracks in the default theme')
+                def check_missing(count):
+                    wait(lambda: js(f"document.querySelectorAll('#mc-hdr-limits .mc-limit-row.is-unavailable').length==={count}"),
+                         'Missing subscription readings are marked')
+                    assert js("[...document.querySelectorAll('#mc-hdr-limits .mc-limit-row.is-unavailable')].every(e=>e.textContent==='\u2014'&&e.title&&e.getAttribute('aria-label')&&e.getBoundingClientRect().height>0&&!e.querySelector('.mc-limit-bar'))")
+                check_missing(6)
+                result['checks'].append('Missing readings have a visible dash and an accessible reason')
                 from armada import appconfig
                 Fixture.mixed_limits = True
                 appconfig.save({'theme': 'armada-ii'})
@@ -344,9 +388,11 @@ def run(output, *, system_jobs_only=False, appearance_only=False):
                 result['limits_dom'] = js("document.getElementById('mc-hdr-limits').outerHTML")
                 result['limits_geometry'] = js("JSON.stringify([...document.querySelectorAll('#mc-hdr-limits .mc-limit-row')].map(e=>({text:e.textContent,rect:e.getBoundingClientRect().toJSON(),display:getComputedStyle(e).display,visibility:getComputedStyle(e).visibility})))")
                 capture('m11-mixed-limits-armada-ii')
-                assert js("[...document.querySelectorAll('#mc-hdr-limits .mc-limit-row.is-unavailable')].length===2&&[...document.querySelectorAll('#mc-hdr-limits .mc-limit-row.is-unavailable')].every(e=>e.textContent==='Not reported'&&e.getBoundingClientRect().height>0&&getComputedStyle(e.querySelector('.mc-limit-bar')).borderTopStyle==='dashed')")
-                assert js("(()=>{const h=document.getElementById('mc-hdr-limits').getBoundingClientRect();return [...document.querySelectorAll('#mc-hdr-limits .mc-limit-row,#mc-hdr-limits .mc-limit-credit')].every(e=>{const r=e.getBoundingClientRect();return r.top>=h.top&&r.bottom<=h.bottom&&r.left>=h.left&&r.right<=h.right;});})()")
-                result['checks'].append('Weekly-only connected providers keep visible dashed session rows in Armada II')
+                check_missing(2)
+                assert js("document.querySelectorAll('#mc-hdr-limits .is-time').length===4")
+                assert js("[...document.querySelectorAll('#mc-hdr-limits .mc-limit-group')][1].querySelector('.mc-limit-pace').textContent.includes('160%')")
+                assert js("(()=>{const h=document.getElementById('mc-hdr-limits').getBoundingClientRect();return [...document.querySelectorAll('#mc-hdr-limits .mc-limit-row,#mc-hdr-limits .mc-limit-bar')].every(e=>{const r=e.getBoundingClientRect();return r.top>=h.top&&r.bottom<=h.bottom&&r.left>=h.left&&r.right<=h.right;});})()")
+                result['checks'].append('The four reported windows have timers and weekly Pace uses time elapsed')
                 js("document.documentElement.classList.add('armada-dark')")
                 capture('m11-mixed-limits-armada-ii-dark')
                 assert js("(()=>{const h=document.getElementById('mc-hdr-limits').getBoundingClientRect();return [...document.querySelectorAll('#mc-hdr-limits .mc-limit-row')].every(e=>e.getBoundingClientRect().bottom<=h.bottom);})()")
@@ -437,7 +483,7 @@ def run(output, *, system_jobs_only=False, appearance_only=False):
                 navigate('/')
                 wait(lambda: js('innerWidth<800&&document.documentElement.scrollWidth<=innerWidth+1'), '150 percent zoom fits the logical viewport')
                 js("document.documentElement.classList.add('armada-dark')")
-                assert js("[...document.querySelectorAll('#mc-hdr-limits .mc-limit-bar')].every(el=>getComputedStyle(el).borderTopStyle==='dashed')")
+                check_missing(6)
                 capture('m11-overview-dark-150pct')
                 navigate('/settings?tab=realm')
                 js("document.documentElement.classList.add('armada-dark');mcChangelog(true)")
