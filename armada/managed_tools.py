@@ -413,6 +413,9 @@ def codex_args(engine, *, cwd=None):
         value = ("{" + ", ".join(json.dumps(k) + "=" + json.dumps(v) for k, v in value.items()) + "}"
                  if isinstance(value, dict) else json.dumps(value))
         args += ["-c", "mcp_servers.armada_managed." + key + "=" + value]
-    args += ["-c", "mcp_servers.armada_managed.enabled=true", "-c", "mcp_servers.armada_managed.tool_timeout_sec=180"]
+    args += ["-c", "mcp_servers.armada_managed.enabled=true", "-c", f"mcp_servers.armada_managed.tool_timeout_sec={getattr(engine.managed_tools, 'tool_timeout', 180)}"]
+    if getattr(engine.managed_tools, "tool_timeout", None):
+        # The broker owns all decisions, including per-release native confirmation.
+        args += ["-c", 'mcp_servers.armada_managed.default_tools_approval_mode="approve"']
     engine._turn_mcp_ids = ("armada_managed",)
     return args

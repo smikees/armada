@@ -235,3 +235,28 @@ does not add or install the capability.
 versions; an update button appears on those cards. ARMADA also checks on its own every so often.
 This action manages Claude-owned plugin installations. It does not make Claude a prerequisite
 for using Codex or Gemini; each capability's engine badges show where that capability is available.
+
+## Development on Windows
+
+Use a separate clean Git clone with a main branch. Install Git for Windows and the
+Windows Sandbox command line. In App settings, open Advanced and configure the isolated
+worker with the realm folder. Keep the checkout and publisher outside worker folders.
+The worker uses separate provider logins. Do not put keys or secrets in tracked files.
+
+In Settings > Realm settings > Development, select an agent, name the project and enter
+its checkout path. Enable network only when needed. Leave the publisher blank to prevent
+publication. An optional reviewed PowerShell publisher must be in the publishers folder
+under your private ARMADA data directory. Changing its contents requires a new grant.
+Click Review access and read the native Windows prompt. Repeat for each agent.
+
+Start a direct message with **/develop example** followed by your request, substituting
+the project name. Approval lasts for one turn. The agent works in a temporary snapshot
+of committed files. Its commands can install dependencies in the guest. The network
+option allows outbound access, including the local network. Review the complete patch
+before approving a local commit. Publication runs the reviewed script and release code
+with your Windows privileges. Verify the commit yourself before accepting that prompt.
+A failed publication may already have pushed or uploaded files.
+
+Recent activity shows decisions and command fingerprints. Revoke removes a grant and
+stops active development work. It cannot undo completed changes or publication.
+No jobs, inbox messages, voice requests or delegated tasks receive development tools.

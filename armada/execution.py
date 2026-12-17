@@ -208,6 +208,7 @@ class TurnRequest:
     spoken_reply: bool = False
     inbox_message: dict | None = None
     inbox_timing_override: bool = False
+    development: dict | None = None
 
 
 class TurnCoordinator:
@@ -456,7 +457,19 @@ class TurnCoordinator:
                         core += '\n\n' + wait_context
                 compact_engine = eng  # Context summarization must never receive inspector action tools.
                 from . import inspection
-                if inspector_turn:
+                if req.development is not None:
+                    from .development_tools import DevelopmentTools
+                    managed = DevelopmentTools(req, lambda: self.session.active.cancelled)
+                    managed.__enter__()
+                    policy_audit.offer(f'mcp__armada_managed__{t["name"]}' for t in managed.tools())
+                    eng = managed.configure(eng)
+                    eng.allowed_app_ids = frozenset()
+                    eng.connector_requirements = {}
+                    # No realm-local provider configuration should participate in a development turn.
+                    request = replace(request, cwd=managed.temporary.name, allow_tools=True,
+                                      only_tools=None, disallowed_tools=())
+                    core += managed.instructions()
+                elif inspector_turn:
                     if not inspection.enabled(root, aid):
                         raise ValueError("Save Is inspector in Configure → Advanced to authorize this agent on this machine.")
                     from .managed_tools import ManagedTools
@@ -561,7 +574,7 @@ class TurnCoordinator:
                     with self.session.lock:
                         self.session.active.steering_turn = turn
                         self.session.active.steering_enabled = bool(
-                            not req.task and getattr(eng, 'capabilities', ProviderCapabilities()).steering)
+                            not req.task and not managed and getattr(eng, 'capabilities', ProviderCapabilities()).steering)
                     from . import billing
                     event.interactive_questions=not req.task and bool(turn)
                     if event.interactive_questions and eng.name in ('claude','codex'):
@@ -707,7 +720,7 @@ class TurnCoordinator:
             if result.raw.get('protocol_warnings'):
                 report['protocol_warnings'] = result.raw['protocol_warnings']
             if managed_audit is not None:
-                report['inspector'] = managed_audit
+                report['development' if req.development else 'inspector'] = managed_audit
             if req.job and req.job.get("_retry_series"):
                 report["retry"] = req.job["_retry_series"]
             if result.raw.get("runtime_readiness"):
@@ -726,7 +739,7 @@ class TurnCoordinator:
                 transcript = {"content": text, "events": activity_events,
                               "outputs": cap.outputs if cap else []}
                 if managed_audit is not None:
-                    transcript['inspector'] = managed_audit
+                    transcript['development' if req.development else 'inspector'] = managed_audit
                 if raw_capture is not None:
                     transcript["tool_results"] = raw_capture.records
                 if scheduled_job:

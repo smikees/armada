@@ -58,6 +58,10 @@ The realm's workspace root, and the state of its portability.
 
 —
 
+### `_development_settings(realm)`
+
+—
+
 ### `render_settings(realm, realm_root, engine_ok, engine_detail, realms, dark=False)`
 
 —

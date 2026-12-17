@@ -20,6 +20,15 @@ _APP_SESSION_ID = uuid4().hex
 
 
 class SettingsRoutes:
+    def _development(self, body):
+        from .. import development
+        try:
+            if self.headers.get('X-Armada-Companion'):
+                raise ValueError('Open Settings in the main window.')
+            return {'ok': True, **development.change(self.realm, body)}
+        except (KeyError, TypeError, ValueError, OSError, util.StateError) as exc:
+            return {'ok': False, 'error': str(exc)}
+
     def _check_connector_health(self, body):
         from .. import connector_health, capabilities
         from ..connector_registry import provider_cap

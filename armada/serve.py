@@ -477,6 +477,7 @@ class Handler(routes_voice.VoiceRoutes, routes_realm.RealmRoutes, routes_agents.
         "/api/render-md": "_render_md",
         "/api/job-enable": "_job_enable", "/api/delete-job": "_delete_job",
         "/api/upload-avatar": "_upload_avatar", "/api/upload-realm-icon": "_upload_realm_icon",
+        "/api/development": "_development",
         "/api/save-realm-settings": "_save_realm_settings", "/api/set-avatar-preset": "_set_avatar_preset",
         "/api/set-all-agent-defaults": "_set_all_agent_defaults",
         "/api/remove-avatar": "_remove_avatar", "/api/save-user": "_save_user",

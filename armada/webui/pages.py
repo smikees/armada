@@ -577,6 +577,25 @@ def _settings_actions(kind: str, note: str) -> str:
             f'{E(note)}</div></aside>')
 
 
+def _development_settings(realm):
+    options = ''.join(f'<option value="{E(a.id)}">{E(a.display)} ({E(a.id)})</option>' for a in realm.agents)
+    return f"""<div id="mc-development" style="line-height:1.55;font-size:13px;overflow-wrap:anywhere">
+    <p>Give one agent a disposable Windows Sandbox copy of a clean Git project. Requires the isolated worker in App settings.
+    Keep the checkout outside worker folders. Access stays on this computer.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px">
+    <label>Agent<select id="dev-agent" class="mc-field" style="width:100%">{options}</select></label>
+    <label>Project name<input id="dev-project" class="mc-field" style="width:100%" placeholder="example"></label>
+    <label style="grid-column:1/-1">Git checkout<input id="dev-path" class="mc-field" style="width:100%" placeholder="Absolute folder path"></label>
+    <label style="grid-column:1/-1">Private publisher script (optional)<input id="dev-publisher" class="mc-field" style="width:100%" placeholder="Leave blank to disable publishing"></label>
+    </div>
+    <p><label><input id="dev-network" type="checkbox"> Allow network access from the sandbox</label></p>
+    <button type="button" class="btn btn-primary btn-sm" onclick="mcDevelopment('grant')">Review access</button>
+    <span id="dev-message" role="status" style="color:var(--text-muted)"></span>
+    <p>Start a chat message with <code>/develop example</code> and your request.
+    Confirm each turn, local commit and release separately. Changes take effect immediately.</p>
+    <div id="dev-grants"></div><details><summary>Recent activity</summary><div id="dev-events"></div></details></div>"""
+
+
 def render_settings(realm, realm_root, engine_ok, engine_detail, realms, dark=False) -> str:
     import armada as _m
     realm_root = Path(realm_root)
@@ -771,6 +790,7 @@ def render_settings(realm, realm_root, engine_ok, engine_detail, realms, dark=Fa
                '<label class="mc-label" for="st-env-notes">Environment notes</label>'
                f'<textarea id="st-env-notes" data-env-field="Notes" class="mc-field" rows="3" maxlength="4000" '
                f'placeholder="For example: an always-on mini PC dedicated to this realm.">{E(env.get("Notes", ""))}</textarea>')
+        + sect("Development", _development_settings(realm))
         + sect("Model defaults",
                f'<div style="font-size:11.5px;color:var(--text-muted);margin:-2px 0 10px">'
                f'Agents and threads inherit these unless you make specific agent and thread-level settings.'

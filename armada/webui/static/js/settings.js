@@ -440,3 +440,33 @@ async function mcPreviewFont(sel){
   document.querySelector('.mc-fontsample')?.style.setProperty('--font-'+role,fam);
   if(m)m.textContent='Preview — Save to apply.';
 }
+
+async function mcDevelopment(action,id){
+  const field=name=>document.getElementById('dev-'+name);
+  const msg=field('message');
+  try{
+    const body={action,id};
+    if(action==='grant'){
+      for(const key of ['agent','project','path','publisher'])body[key]=field(key).value.trim();
+      body.network=field('network').checked;
+    }
+    const result=await mcAppPost('/api/development',body);
+    const grants=field('grants'),events=field('events');
+    grants.replaceChildren();events.replaceChildren();
+    function line(parent,text){
+      const p=document.createElement('p');p.textContent=text;parent.append(p);return p;
+    }
+    if(!result.grants.length)line(grants,'No agents have development access.');
+    for(const grant of result.grants){
+      const row=line(grants,[grant.agent,grant.project,grant.path,grant.network?'Online':'Offline',
+        grant.publisher?'Publication requires review':'No publishing'].join(' · ')+' ');
+      const revoke=document.createElement('button');
+      revoke.type='button';revoke.className='btn btn-secondary btn-sm';revoke.textContent='Revoke';
+      revoke.addEventListener('click',()=>mcDevelopment('revoke',grant.id));row.append(revoke);
+    }
+    for(const event of result.events)line(events,[event.time,event.agent,event.project,event.action,event.detail].join(' · '));
+    if(!result.events.length)line(events,'No development activity yet.');
+    msg.textContent=action==='grant'?'Access granted.':action==='revoke'?'Access revoked.':'';
+  }catch(error){msg.textContent=error.message;}
+}
+if(document.getElementById('mc-development'))mcDevelopment('status');

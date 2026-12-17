@@ -100,6 +100,30 @@ def wait_for_ci(sha, timeout=900, *, run_id=None):
         time.sleep(min(10, max(0, deadline-time.monotonic())))
 
 
+def verify_staged_owner_workflow(version):
+    """Run the UI journey with the packaged interpreter and packaged application imports."""
+    stage = ROOT / 'build/installer/ARMADA'
+    report = ROOT / 'build' / f'owner-staged-{version}.json'
+    report.unlink(missing_ok=True)
+    # Import the staged package before adding source-only fixture helpers to sys.path.
+    program = """
+import armada, pathlib, runpy, sys
+stage, version, probe, output = sys.argv[1:]
+if pathlib.Path(armada.__file__).resolve().parent != pathlib.Path(stage).resolve() / 'armada' or armada.__version__ != version:
+    raise SystemExit('Wrong application payload in staged owner check')
+sys.argv = [probe, '--output', output]
+runpy.run_path(probe, run_name='__main__')
+"""
+    subprocess.run([str(stage/'python/python.exe'), '-B', '-c', program, str(stage), version,
+                    str(ROOT/'tools/owner_workflow_probe.py'), str(report)], cwd=stage,
+                   check=True, timeout=360)
+    result = json.loads(report.read_text(encoding='utf-8'))
+    if result.get('ok') is not True or not result.get('checks') or not result.get('screenshots'):
+        raise SystemExit('Missing packaged owner workflow evidence')
+    return {'checks':len(result['checks']), 'report':report.name,
+            'sha256':hashlib.sha256(report.read_bytes()).hexdigest()}
+
+
 def main(argv=()) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--maintenance-unsigned', action='store_true',
@@ -146,13 +170,16 @@ def main(argv=()) -> None:
         sys.exit('Packaged upgrade evidence does not match this release commit')
     if _run('git','rev-parse','HEAD') != sha or _run('git','status','--porcelain'):
         sys.exit('Source changed during validation; rerun the release gate')
+    owner_workflow = verify_staged_owner_workflow(ver)
+    if _run('git','rev-parse','HEAD') != sha or _run('git','status','--porcelain'):
+        sys.exit('Source changed during packaged owner verification')
     assets = [dist / f"ARMADA-Setup-{ver}.exe", *sorted((dist / f"v{ver}").iterdir())]
     nf = ROOT / "build" / f"notes-{ver}.md"
     nf.write_text(notes(ver,unsigned=args.maintenance_unsigned), encoding="utf-8")
     installer = dist/f'ARMADA-Setup-{ver}.exe'
     (ROOT/'build'/f'release-evidence-{ver}.json').write_text(json.dumps({
         'commit':sha, 'version':ver, 'installer_sha256':hashlib.sha256(installer.read_bytes()).hexdigest(),
-        'upgrade':evidence, 'ci':ci, 'unsigned_maintenance':args.maintenance_unsigned,
+        'upgrade':evidence, 'owner_workflow':owner_workflow, 'ci':ci, 'unsigned_maintenance':args.maintenance_unsigned,
         'sandbox': 'not_verified_unsigned_maintenance' if args.maintenance_unsigned else 'passed'},indent=2),encoding='utf-8')
     out = _run(GH, "release", "create", f"v{ver}", "--repo", REPO, "--target", sha,
                "--title", f"ARMADA v{ver} (beta)", "--notes-file", str(nf), *map(str, assets))

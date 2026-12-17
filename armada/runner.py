@@ -1503,14 +1503,14 @@ def _save_images(agent_dir: Path, thread: str, images: list) -> list[dict]:
 def chat_stream(realm_root, agent_id: str, thread: str, message: str, on_event,
                 engine: EngineAdapter | str = "auto", allow_tools: bool = False, on_proc=None,
                 images: list | None = None, files: list | None = None, context: RunContext | None = None,
-                session=None) -> dict:
+                session=None, *, development=None) -> dict:
     """Compatibility streaming entry point; the coordinator owns persistence and cleanup."""
     from .execution import TurnCoordinator, TurnRequest
     expected = RunContext.capture(realm_root, agent_id, thread)
     if context is not None and (context.realm != expected.realm or context.agent != agent_id or context.thread != thread):
         raise ValueError("Run context does not match the requested realm, agent and thread.")
     return TurnCoordinator(TurnRequest(context or expected, message, engine, allow_tools,
-        images=tuple(images or ()), files=tuple(files or ())),
+        images=tuple(images or ()), files=tuple(files or ()), development=development),
         on_event=on_event, on_proc=on_proc, session=session).run()
 
 

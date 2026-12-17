@@ -358,6 +358,16 @@ def run(output, *, system_jobs_only=False, appearance_only=False):
                     result['checks'].append(theme+(' dark' if dark else ' light')+' selected and unselected preview contrast')
             assert js("[...document.querySelectorAll('.mc-save-dirty')].some(e=>getComputedStyle(e).animationDuration==='1.6s')")
             capture('save-pulse-154','.mc-save-dirty')
+            js("mcSetTab('realm');true")
+            wait(lambda: js("!!document.querySelector('#dev-grants p')"), 'Development status loaded')
+            assert js("!document.getElementById('dev-network').checked && !document.getElementById('dev-publisher').value")
+            for mode in ('light', 'dark', 'system'):
+                for theme in ('armada','armada-ii','ember','forest','plum','slate'):
+                    js(f"mcPreviewMode('{mode}');mcSelectTheme('{theme}');true")
+                    assert js("(()=>{const d=document.getElementById('mc-development');return d.clientWidth>0&&d.scrollWidth<=d.clientWidth+1&&[...d.querySelectorAll('button,input,select')].every(e=>e.getBoundingClientRect().right<=d.getBoundingClientRect().right+1)})()"), (mode,theme)
+                    if theme == 'armada-ii' and mode != 'system':
+                        capture('development-'+mode,'#mc-development')
+                    result['checks'].append('Development controls fit '+theme+' '+mode)
 
 
         def exercise():
@@ -545,7 +555,10 @@ def run(output, *, system_jobs_only=False, appearance_only=False):
                 assert api_fallback.settings('claude', root, 'captain')['key_source'] == 'off'
                 assert provider_keys.key('claude') == 'sk-ant-synthetic-native-api-key'
                 navigate('/settings?tab=realm')
-                wait(lambda: js("document.querySelector('#st-realm-pane .btn-primary').dataset.unsaved==='false'"),'Realm settings baseline is clean')
+                wait(lambda: js("document.querySelector('#st-realm-pane .mc-settings-actions .btn-primary').dataset.unsaved==='false'"),'Realm settings baseline is clean')
+                js("const f=document.getElementById('dev-project');f.value='example';f.dispatchEvent(new Event('input',{bubbles:true}));true")
+                assert js("document.querySelector('#st-realm-pane .mc-settings-actions .btn-primary').dataset.unsaved==='false'")
+                result['checks'].append('Development grant inputs are independent of Realm Save')
                 js("window.__ceiling=document.querySelector('[data-run-control=rc-default_job_timeout]');true")
                 js("const f=document.querySelector('[data-run-control][type=number]');window.__runField=f;window.__runOld=f.value;f.value='47';f.dispatchEvent(new Event('input',{bubbles:true}));true")
                 assert js("document.querySelector('#st-realm-pane .mc-settings-actions .btn-primary').classList.contains('mc-save-dirty')")

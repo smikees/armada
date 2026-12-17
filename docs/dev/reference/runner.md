@@ -231,7 +231,7 @@ Compatibility entry point for one coordinator-owned plain chat turn (including T
 
 Decode data-URL images from the composer to files under the thread. Returns [{"path": abs, "file": basename, "name": original}] for saved images.
 
-### `chat_stream(realm_root, agent_id: str, thread: str, message: str, on_event, engine: EngineAdapter | str='auto', allow_tools: bool=False, on_proc=None, images: list | None=None, files: list | None=None, context: RunContext | None=None, session=None)`
+### `chat_stream(realm_root, agent_id: str, thread: str, message: str, on_event, engine: EngineAdapter | str='auto', allow_tools: bool=False, on_proc=None, images: list | None=None, files: list | None=None, context: RunContext | None=None, session=None, *, development=None)`
 
 Compatibility streaming entry point; the coordinator owns persistence and cleanup.
 

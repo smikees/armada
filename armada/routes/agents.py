@@ -283,10 +283,12 @@ class AgentRoutes:
             emit = StreamObserver(self)
             try:
                 from ..runner import chat_stream
+                from ..development import select
+                grant = select(context, q.get("message", ""))
                 result = chat_stream(context.realm.root, context.agent, context.thread,
                     q.get("message", ""), on_event=emit, engine="auto", on_proc=session.bind,
                     images=q.get("images") or [], files=q.get("files") or [],
-                    allow_tools=True, context=context, session=session)
+                    allow_tools=True, context=context, session=session, **({"development": grant} if grant else {}))
                 session.close()  # title helper is not part of the agent turn
                 emit({"kind": "done", **result})
                 if result.get("ok"):

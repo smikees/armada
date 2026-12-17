@@ -5,6 +5,9 @@ alone do not complete a product acceptance gate.
 
 ## Where things stand
 
+Version **0.99.168** is an unpublished development candidate. See the
+[development boundary and open gates](dev/DEVELOPMENT.md).
+
 Version **0.99.167** is in preparation. Overview compares subscription usage with
 time left in the five-hour window and time elapsed in the weekly window.
 

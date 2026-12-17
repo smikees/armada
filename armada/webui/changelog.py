@@ -4,6 +4,7 @@ E = html.escape
 
 
 _CHANGELOG = [
+    ('0.99.168', ['Settings now lets you grant development access to a project for one agent at a time. Start a request with /develop and the project name. Review the changes before committing and approve each release separately.']),
     ('0.99.167', ['Overview gives each provider a row with its logo. The upper bars show usage. The blue bars show time left in the 5h window and time elapsed in the 7d window.', 'Pace projects weekly usage at the current rate. Above 100% it turns red. Reset shows how long until the weekly budget renews.']),
     ('0.99.166', ['Fixed an intermittent Gemini startup error when a generated connector value contained three hyphens.', 'Agents using different engines can run in parallel in the same realm. Claude, OpenAI and Gemini now have independent execution pools; models on the same engine still share capacity, and critical jobs reserve a slot only in their own engine.', 'Opening a thread or minister shows the latest message, including after late font, image or layout changes. Scrolling up keeps your reading position while you stay in the conversation.']),
     ('0.99.165', ['Overlapping detached threads keep their shadows and smooth edges with the correct window, including after restarting ARMADA and while background windows refresh.', 'You can type in the message box while an OpenAI run is working, including when it says Steer this run. Voice controls no longer lock text input unless an audio session is active.']),

@@ -2,7 +2,7 @@
 (function(){
   const groups=[];
   function fields(root){return [...root.querySelectorAll('input,select,textarea,.mc-themecard,.mc-seticon,.mc-day')]
-    .filter(el=>el.type!=='file'&&!el.closest('.mc-modal-ov,dialog,[data-api-fallback]'));}
+    .filter(el=>el.type!=='file'&&!el.closest('.mc-modal-ov,dialog,[data-api-fallback],#mc-development'));}
   function value(el){if(el.matches('.mc-themecard'))return el.dataset.selected||'';
     if(el.matches('.mc-seticon'))return el.style.cssText;
     if(el.matches('.mc-day'))return el.dataset.on||'';

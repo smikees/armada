@@ -1,6 +1,6 @@
 # Releasing
 
-Current procedure for the Windows beta, updated for v0.99.167. The public branch is `main`.
+Current procedure for the Windows beta, updated for v0.99.168. The public branch is `main`.
 A release consists of the source commit, Windows installer and signed update assets on
 [GitHub Releases](https://github.com/smikees/armada/releases), plus publication of the same version
 on [armada.stamih.com](https://armada.stamih.com).
@@ -115,7 +115,7 @@ run `python tools/owner_workflow_probe.py --system-jobs-only --output build/syst
 before release. Its real WebView geometry checks must pass at all three viewports,
 including scaled dark mode and horizontal scrolling. Static HTML/class checks do
 not replace it: the original defect appeared only after filtering cleared inline
-display styles. UI releases also repeat the complete owner-workflow probe with the
+display styles. The publisher now requires the complete owner-workflow probe with the
 freshly staged runtime before publication. See [the regression contract](SYSTEM_JOBS_LAYOUT.md).
 
 ## 4. Commit

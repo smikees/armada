@@ -470,6 +470,8 @@ class ClaudeEngine(EngineAdapter):
 
     def _env(self) -> dict:
         env = dict(os.environ)
+        if getattr(getattr(self, 'managed_tools', None), 'tool_timeout', None):
+            env['MCP_TOOL_TIMEOUT'] = str(self.managed_tools.tool_timeout * 1000)
         env.pop("ANTHROPIC_API_KEY", None)                 # keep OAuth/subscription auth, not metered API
         # Force UTF-8 so scripts the agent runs via its Bash tool (Windows children default to cp1252)
         # don't crash printing Unicode (─, ⚡, €). Inherited by claude's tool subprocesses.

@@ -53,6 +53,9 @@
 | [`desktop_operations`](desktop_operations.md) | Bounded asynchronous native script calls; no worker thread per browser call. |
 | [`desktop_recovery`](desktop_recovery.md) | Recover Windows presentation independently of execution and server ownership. |
 | [`desktop_visibility`](desktop_visibility.md) | Nonblocking close-to-tray/restore transitions, with the newest request winning. |
+| [`development`](development.md) | Machine-only development grants |
+| [`development_sandbox`](development_sandbox.md) | Disposable Windows Sandbox |
+| [`development_tools`](development_tools.md) | Turn-scoped managed development, with separate local commit and release approvals. |
 | [`dispatch`](dispatch.md) | A bounded scheduler queue |
 | [`doctor`](doctor.md) | Preflight `doctor` (SPEC §17) — verifies the environment before a run. |
 | [`draft_inputs`](draft_inputs.md) | Bounded frozen file inputs for draft scripts and paired model tests. |
