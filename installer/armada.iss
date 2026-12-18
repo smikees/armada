@@ -99,7 +99,7 @@ Type: filesandordirs; Name: "{app}\.armada-staging-*"
 Type: files; Name: "{app}\.armada-update*"
 
 [Files]
-Source: "{#Stage}\*"; DestDir: "{app}"; Excludes: "installed.json"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Stage}\*"; DestDir: "{app}"; Excludes: "\installed.json,__pycache__,*.pyc,*.pyo"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; Publish the compatibility marker only after every installed payload file verifies.
 Source: "{#Stage}\installed.json"; DestDir: "{app}"; Flags: ignoreversion; BeforeInstall: VerifyInstalledPayload
 ; Microsoft's WebView2 bootstrapper, unpacked (and run, below) only when the runtime is missing.
