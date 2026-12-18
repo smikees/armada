@@ -97,6 +97,53 @@ def test_sandbox_mapping():
     assert ET.fromstring(configuration([],True)).findtext('Networking') == 'Enable'
 
 
+def test_guest_commands_use_new_read_only_inputs(tmp_path, monkeypatch):
+    from armada.development_sandbox import Sandbox
+    from types import SimpleNamespace
+    box = Sandbox.__new__(Sandbox)
+    box.temp = SimpleNamespace(name=tmp_path)
+    box.exchange = tmp_path / 'exchange'
+    box.exchange.mkdir()
+    box.running = True
+    mounts = []
+
+    def wsb(verb, *args):
+        if verb == 'share':
+            flag, folder, target, mount = args
+            assert (flag, target) == ('--host-path', '--sandbox-path')
+            folder = Path(folder)
+            assert mount == 'C:\\Command' + folder.name
+            assert folder not in mounts
+            assert (folder / 'command.ps1').read_text(encoding='utf-8-sig').endswith(f'exit {len(mounts)}')
+            assert '-ExecutionPolicy RemoteSigned' in (folder / 'run.cmd').read_text()
+            mounts.append(folder)
+        else:
+            assert verb == 'exec' and args[-1].endswith(mounts[-1].name + '\\run.cmd')
+            token = mounts[-1].name
+            (box.exchange / (token + '.code')).write_text(str(len(mounts)-1))
+            (box.exchange / (token + '.txt')).write_bytes(b'guest')
+
+    monkeypatch.setattr(box, '_wsb', wsb)
+    for code in (0, 1):
+        assert box.run(f'exit {code}') == {'exit_code':code, 'output':'guest'}
+    assert len(mounts) == 2
+
+
+@pytest.mark.parametrize('reply', [b'{"ExitCode":1}', b'{}', b'null', b'{"ExitCode":false}', b''])
+def test_guest_wrapper_failure_is_not_cli_success(monkeypatch, reply):
+    from armada.development_sandbox import Sandbox
+    box = Sandbox.__new__(Sandbox)
+    box.cli, box.identity = 'wsb', 'test'
+
+    def launch(args, **kw):
+        assert '--raw' in args and kw['timeout'] == 120
+        return subprocess.CompletedProcess(args, 0, stdout=reply)
+
+    monkeypatch.setattr(subprocess, 'run', launch)
+    with pytest.raises((ValueError, OSError)):
+        box._wsb('exec')
+
+
 def test_chat_import_and_simulated_publication(project, tmp_path, monkeypatch):
     ctx, repo, body = project
     publisher = util.data_dir()/'publishers'/'test.ps1'

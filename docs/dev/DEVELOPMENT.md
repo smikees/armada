@@ -22,6 +22,12 @@ signing credentials stay out. Network access is all or none for the guest, inclu
 the LAN. Commands use Windows PowerShell, with a 120-second limit. Install project
 dependencies inside the guest. The update publisher uses the owner environment.
 
+Each command gets a fresh read-only mapping after the broker finishes writing its
+script and wrapper. Existing mapped folders can retain a stale directory listing.
+Only the guest PowerShell process selects RemoteSigned for local scripts. The host
+keeps its policy. The broker checks both the Sandbox CLI response and the exit
+status recorded by the guest. A failed launch closes the guest.
+
 The broker checks the binary patch against the original index. A native prompt
 identifies the checkout, base, file list and review file. The owner should inspect the
 whole file before accepting. A commit can contain executable changes. Inspect the

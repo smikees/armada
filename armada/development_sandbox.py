@@ -1,6 +1,7 @@
 """Disposable Windows Sandbox. Only the exchange directory is writable from the guest."""
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -84,12 +85,19 @@ class Sandbox:
 Expand-Archive C:\Input\project.zip C:\Project
 Set-Location C:\Project
 git init -b main
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
 git config core.autocrlf input
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
 git config user.name ARMADA
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
 git config user.email sandbox@example.invalid
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
 git add -f -- .
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
 git commit -qm Snapshot --allow-empty
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
 git tag armada-base
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
 """, setup=True)
             if response['exit_code']:
                 raise ValueError('Sandbox checkout failed.')
@@ -98,18 +106,31 @@ git tag armada-base
             raise
 
     def _wsb(self, verb, *args):
-        result = subprocess.run([str(self.cli), verb, '--id', self.identity, *args],
+        result = subprocess.run([str(self.cli), verb, '--id', self.identity, *args, '--raw'],
             creationflags=0x08000000, capture_output=True, timeout=120)
         if result.returncode:
             raise OSError('Windows Sandbox could not ' + verb + '. Check wsb.exe and Windows Sandbox availability.')
+
+        # The CLI can exit successfully even if the command never started.
+        if verb == 'exec':
+            result = json.loads(result.stdout)
+            code = result.get('ExitCode') if isinstance(result, dict) else None
+            if type(code) is not int or code != 0:
+                raise OSError('Windows Sandbox could not execute the command wrapper.')
 
     def run(self, command, *, setup=False):
         if not self.running:
             raise ValueError('Sandbox is closed.')
         token = uuid.uuid4().hex
-        script = self.source / (token + '.ps1')
+        # A running guest may cache the contents of existing mapped folders.
+        # Complete each input before sharing a new read-only mapping.
+        folder = Path(self.temp.name) / token
+        folder.mkdir()
+        mount = 'C:\\Command' + token
+        script = folder / 'command.ps1'
         prefix = r"""
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 $env:PATH = 'C:\Git\cmd;C:\Python314;C:\Python314\Scripts;C:\Node;' + $env:PATH
 $env:GIT_TERMINAL_PROMPT = '0'
 $env:TEMP = $env:TMP = 'C:\Temp'
@@ -117,13 +138,22 @@ $env:TEMP = $env:TMP = 'C:\Temp'
 """
         script.write_text(prefix + ('' if setup else 'Set-Location C:\\Project\n') + command,
                           encoding='utf-8-sig')
-        wrapper = self.source / (token + '.cmd')
-        wrapper.write_text('@echo off\npowershell.exe -NoProfile -NonInteractive -File C:\\Input\\'
-                           + script.name + ' > C:\\Output\\' + token + '.txt 2>&1\n'
-                           + 'echo %ERRORLEVEL% > C:\\Output\\' + token + '.code\nexit /b 0\n',
-                           encoding='ascii')
-        self._wsb('exec', '--run-as', 'System', '--command', 'cmd.exe /d /c C:\\Input\\' + wrapper.name)
-        return {'exit_code':int(output(self.exchange, token+'.code', 32)),
+        wrapper = folder / 'run.cmd'
+        # This setting applies only to the guest process, never the owner desktop.
+        wrapper.write_text(
+            '@echo off\n'
+            'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned '
+            f'-File {mount}\\command.ps1 > C:\\Output\\{token}.txt 2>&1\n'
+            f'echo %ERRORLEVEL% > C:\\Output\\{token}.code\nexit /b 0\n',
+            encoding='ascii')
+        try:
+            self._wsb('share', '--host-path', str(folder), '--sandbox-path', mount)
+            self._wsb('exec', '--run-as', 'System', '--command', 'cmd.exe /d /c ' + mount + '\\run.cmd')
+            code = int(output(self.exchange, token+'.code', 32))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            self.close()
+            raise
+        return {'exit_code':code,
                 'output':output(self.exchange, token+'.txt', 128*1024).decode('utf-8', 'replace')}
 
     def patch(self):
