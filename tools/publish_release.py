@@ -65,7 +65,7 @@ def wait_for_ci(sha, timeout=900, *, run_id=None):
     while True:
         if run_id is not None:
             run = json.loads(_run(GH, 'api', '-X', 'GET', f'repos/{REPO}/actions/runs/{run_id}'))
-            if (run.get('head_sha') != sha or run.get('head_branch') != 'main'
+            if (run.get('id') != run_id or run.get('head_sha') != sha or run.get('head_branch') != 'main'
                     or run.get('path') != '.github/workflows/windows-ci.yml'
                     or run.get('repository', {}).get('full_name') != REPO
                     or run.get('event') not in ('push', 'workflow_dispatch')):
@@ -92,7 +92,14 @@ def wait_for_ci(sha, timeout=900, *, run_id=None):
                 if r.get('head_sha') == sha and r.get('event') == 'push']
         for run in runs:
             if run.get('status') == 'completed' and run.get('conclusion') == 'success':
-                return {'run_id': run.get('id'), 'event': run['event'], 'url': run.get('html_url')}
+                selected = run.get('id')
+                if type(selected) is not int or selected <= 0:
+                    sys.exit('Windows CI did not return a valid push run ID')
+                # Apply the same exact-main and required-job checks as a selected run.
+                verified = wait_for_ci(sha, timeout=max(0, deadline-time.monotonic()), run_id=selected)
+                if verified['event'] != 'push':
+                    sys.exit('Windows CI push evidence changed during verification')
+                return verified
         if runs and all(r.get('status') == 'completed' for r in runs):
             sys.exit('Windows CI failed for this exact release commit')
         if time.monotonic() >= deadline:
@@ -122,6 +129,28 @@ runpy.run_path(probe, run_name='__main__')
         raise SystemExit('Missing packaged owner workflow evidence')
     return {'checks':len(result['checks']), 'report':report.name,
             'sha256':hashlib.sha256(report.read_bytes()).hexdigest()}
+
+
+def release_assets(dist, version, commit, evidence):
+    """Allow only the installer and the exact signed update rehearsed by the upgrade gate."""
+    from armada import updater
+    folder = dist / f'v{version}'
+    installer = dist / f'ARMADA-Setup-{version}.exe'
+    package = folder / f'armada-{version}.zip'
+    manifest = folder / 'armada-update.json'
+    signature = folder / 'armada-update.json.sig'
+    assets = [installer, package, manifest, signature]
+    if (dist.resolve() != dist.absolute() or folder.resolve() != folder.absolute()
+            or set(folder.iterdir()) != set(assets[1:])
+            or any(p.is_symlink() or not p.is_file() or p.stat().st_nlink != 1
+                   or not p.stat().st_size for p in assets)):
+        raise SystemExit('Unexpected release asset inventory')
+    data = updater.verified_manifest(manifest.read_bytes(), signature.read_bytes())
+    if (data.get('commit') != commit or data['version'] != version or data['zip'] != package.name
+            or data['size'] != package.stat().st_size or data['sha256'] != evidence.get('candidate_sha256')
+            or data['sha256'] != hashlib.sha256(package.read_bytes()).hexdigest()):
+        raise SystemExit('Signed package differs from the verified upgrade')
+    return assets
 
 
 def main(argv=()) -> None:
@@ -173,7 +202,7 @@ def main(argv=()) -> None:
     owner_workflow = verify_staged_owner_workflow(ver)
     if _run('git','rev-parse','HEAD') != sha or _run('git','status','--porcelain'):
         sys.exit('Source changed during packaged owner verification')
-    assets = [dist / f"ARMADA-Setup-{ver}.exe", *sorted((dist / f"v{ver}").iterdir())]
+    assets = release_assets(dist, ver, sha, evidence)
     nf = ROOT / "build" / f"notes-{ver}.md"
     nf.write_text(notes(ver,unsigned=args.maintenance_unsigned), encoding="utf-8")
     installer = dist/f'ARMADA-Setup-{ver}.exe'

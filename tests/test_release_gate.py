@@ -79,10 +79,14 @@ def test_publish_refuses_absent_stale_failed_or_pr_only_ci(monkeypatch, ci):
 
 
 def test_publish_waits_for_pending_exact_source_ci(monkeypatch):
+    _selected_ci(monkeypatch, change={'event':'push'})
+    selected = publish_release._run
     responses=iter(['in_progress','completed'])
     def read(*args):
+        if 'head_sha=current' not in args:
+            return selected(*args)
         status=next(responses)
-        return json.dumps({'workflow_runs':[{'head_sha':'current','event':'push',
+        return json.dumps({'workflow_runs':[{'id':123,'head_sha':'current','event':'push',
             'status':status,'conclusion':'success' if status=='completed' else None}]})
     sleeps=[]
     monkeypatch.setattr(publish_release,'_run',read)
@@ -93,7 +97,7 @@ def test_publish_waits_for_pending_exact_source_ci(monkeypatch):
 
 def _selected_ci(monkeypatch, *, change=None, job_change=None):
     from armada import runtime_spec
-    run = {'head_sha':'current', 'head_branch':'main', 'repository':{'full_name':'smikees/armada'},
+    run = {'id':123, 'head_sha':'current', 'head_branch':'main', 'repository':{'full_name':'smikees/armada'},
            'path':'.github/workflows/windows-ci.yml', 'event':'workflow_dispatch',
            'status':'completed', 'conclusion':'success', 'html_url':'https://github.com/ci/123'}
     run.update(change or {})
@@ -138,3 +142,47 @@ def test_publish_rejects_a_commit_changed_during_the_local_gate(monkeypatch):
     monkeypatch.setattr(publish_release,'_run',read)
     with pytest.raises(SystemExit,match='Source changed during the local gate'):
         publish_release.main()
+
+@pytest.mark.parametrize('change', [{'head_branch':'other'}, {'id':124}, {'event':'workflow_dispatch'},
+                                     {'missing_job':True}])
+def test_push_also_checks_run_and_jobs(monkeypatch, change):
+    missing = change.get('missing_job')
+    _selected_ci(monkeypatch, change={'event':'push', **change},
+                 job_change={'conclusion':'skipped'} if missing else None)
+    selected = publish_release._run
+
+    def read(*args):
+        if 'head_sha=current' in args:
+            return json.dumps({'workflow_runs':[dict(id=123, head_sha='current', event='push',
+                                                     status='completed', conclusion='success')]})
+        return selected(*args)
+
+    monkeypatch.setattr(publish_release, '_run', read)
+    with pytest.raises(SystemExit, match='Windows CI'):
+        publish_release.wait_for_ci('current', timeout=0)
+
+
+def test_release_assets_bound_to_upgrade_and_inventory(tmp_path, monkeypatch):
+    from armada import updater
+    import hashlib
+    folder = tmp_path / 'v1.0.0'
+    folder.mkdir()
+    installer = tmp_path / 'ARMADA-Setup-1.0.0.exe'
+    package = folder / 'armada-1.0.0.zip'
+    manifest = folder / 'armada-update.json'
+    signature = folder / 'armada-update.json.sig'
+    for asset in (installer, package, manifest, signature):
+        asset.write_bytes(b'fixture')
+    digest = hashlib.sha256(package.read_bytes()).hexdigest()
+    monkeypatch.setattr(updater, 'verified_manifest', lambda raw, sig: dict(
+        commit='current', version='1.0.0', zip=package.name, size=7, sha256=digest))
+    args = (tmp_path, '1.0.0', 'current', {'candidate_sha256':digest})
+    assert publish_release.release_assets(*args) == [installer, package, manifest, signature]
+    with pytest.raises(SystemExit, match='verified upgrade'):
+        publish_release.release_assets(*args[:3], {'candidate_sha256':'old'})
+    package.write_bytes(b'changed')
+    with pytest.raises(SystemExit, match='verified upgrade'):
+        publish_release.release_assets(*args)
+    (folder / 'local.log').write_bytes(b'private')
+    with pytest.raises(SystemExit, match='inventory'):
+        publish_release.release_assets(*args)

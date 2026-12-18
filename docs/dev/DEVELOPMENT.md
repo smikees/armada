@@ -66,6 +66,16 @@ Codex and Claude use the managed server with extended tool timeouts. Gemini uses
 its existing managed ACP transport. External CLI deadlines may interrupt long
 builds. Verify remote state before retrying any interrupted publication.
 
+## Release order
+
+The queued publisher requires the development probe and packaged owner workflow
+in the target source. Use the existing 0.99.167 release procedure for Overview
+first. Do not send that earlier source to this worker. For 0.99.168 the publisher
+checks the previous GitHub release and the website version and links before
+pushing. Both CI paths require the two Python jobs and the relay. The installer
+and three update assets are the only permitted uploads. The signed package hash
+must match the actual packaged upgrade rehearsal.
+
 ## Open acceptance checks
 
 A synthetic provider and guest exercise real Git and Python, with the publisher

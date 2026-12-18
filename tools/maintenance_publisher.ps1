@@ -67,13 +67,25 @@ if (!(Test-Path -LiteralPath (Join-Path (Split-Path -Parent $Repository) 'MATCAP
 }
 $canPush = & 'C:\Program Files\GitHub CLI\gh.exe' api repos/smikees/armada --jq '.permissions.push'
 if ($LASTEXITCODE -or ($canPush -join '').Trim() -ne 'true') { throw 'GitHub authorization unavailable.' }
+function Assert-ReleaseOrder {
+    if ($Version -ne '0.99.168') { return }
+    $previous = & 'C:\Program Files\GitHub CLI\gh.exe' api repos/smikees/armada/releases/latest --jq '.tag_name'
+    if ($LASTEXITCODE -or $previous -ne 'v0.99.167') { throw 'Verify the previous GitHub release first.' }
+    $page = (Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 -Uri 'https://armada.stamih.com/').Content
+    if (!$page.Contains('Version 0.99.167') -or !$page.Contains('https://github.com/smikees/armada/releases/tag/v0.99.167') -or
+        !$page.Contains('https://github.com/smikees/armada/releases/download/v0.99.167/ARMADA-Setup-0.99.167.exe')) {
+        throw 'Verify the previous website release first.'
+    }
+}
 Invoke-VerifiedWebsite
+Assert-ReleaseOrder
 if ($Preflight) { return }
 Invoke-ReleaseCheck @('tools/development_probe.py','--online','--output',"build/guest-$Version.json")
 Invoke-ReleaseCheck @('tools/release_gate.py')
 Invoke-ReleaseCheck @('tools/stabilization_gate.py','--output',"build/stabilization-$Version.json")
 Invoke-ReleaseCheck @('tools/owner_workflow_probe.py','--output',"build/owner-$Version.json")
 Assert-ReleaseSource
+Assert-ReleaseOrder
 git push origin "$($Commit):refs/heads/main"
 if ($LASTEXITCODE) { throw 'Push failed.' }
 Invoke-ReleaseCheck @('tools/publish_release.py','--maintenance-unsigned')
