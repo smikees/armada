@@ -1,0 +1,14 @@
+schema: 1
+id: armada
+repository: smikees/armada
+visibility: public
+branch: main
+guidance: AGENTS.md
+dependencies: [requirements.txt, requirements-dev.txt]
+test: python tools/release_gate.py
+release: docs/dev/RELEASING.md
+publisher: armada-maintenance
+targets: [github-releases, "https://armada.stamih.com/"]
+verify: [windows-ci, owner-workflow, signed-upgrade, asset-hashes, website-version]
+rollback: restore prior website backup and follow signed update recovery procedure
+data: synthetic-only

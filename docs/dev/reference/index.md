@@ -133,6 +133,7 @@
 | [`realmops`](realmops.md) | Realm lifecycle — archive, export, delete. |
 | [`recommended`](recommended.md) | Starter capabilities with explicit upstream sources and connection requirements. |
 | [`records`](records.md) | Record health: strict admission, diagnostic views, and explicit owner repair. |
+| [`release_jobs`](release_jobs.md) | Owner-approved release tickets stored outside realms, consumed by a separate host process. |
 | [`render`](render.md) | ARMADA cockpit renderer — Realm model -> self-contained cockpit.html. |
 | [`request_context`](request_context.md) | Immutable request/run destinations; the selected realm is only an admission-time default. |
 | [`restart`](restart.md) | Prepare a monitored desktop handover before the old process releases its server. |

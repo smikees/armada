@@ -171,6 +171,71 @@ def test_reject_modified_publisher(project):
         dev.validate(req.context, req.development)
 
 
+@pytest.fixture
+def release_request(project):
+    publisher = util.data_dir()/'publishers'/'test.ps1'
+    publisher.parent.mkdir(parents=True, exist_ok=True)
+    publisher.write_text('exit 0')
+    return request(project, publisher=str(publisher))
+
+
+def enqueue(req):
+    with tools.DevelopmentTools(req, lambda:False) as broker:
+        return broker.call('queue_release', dict(version='1.0.0', commit=broker.base))
+
+
+@pytest.mark.parametrize('operation,expected', [
+    ('publish','succeeded'),('fail','failed'),('cancel','cancelled'),('revoke','interrupted'),
+    ('script','interrupted'),('dirty','interrupted'),('crash','interrupted'),('expire','expired'),
+    ('timeout','interrupted'),('stop','interrupted')])
+def test_durable_release(release_request, monkeypatch, operation, expected):
+    from armada import release_jobs as jobs
+    from armada.engine import process
+    req, attempted = release_request, []
+    grant = req.development
+    def fake(args, **kw):
+        attempted.append(args)
+        if operation == 'stop':
+            jobs.inspect_job(grant, ticket, cancel=True)
+        return process.ProcessResult(returncode=int(operation == 'fail'), stdout='secret-output',
+                                     timed_out=operation == 'timeout')
+    monkeypatch.setattr(process, 'supervise_command', fake)
+    receipt = enqueue(req)
+    ticket = receipt['id']
+    assert receipt['state'] == 'queued' and 'root' not in receipt
+    with pytest.raises(ValueError,match='Unknown'):
+        jobs.inspect_job({**grant, 'id':'other'}, ticket, cancel=True)
+    with pytest.raises(ValueError,match='existing'):
+        enqueue(req)
+    if operation == 'revoke':
+        dev.change(req.context.realm.root,dict(action='revoke',id=grant['id']))
+    elif operation == 'cancel':
+        jobs.inspect_job(grant, ticket, cancel=True)
+    elif operation == 'script':
+        Path(grant['publisher']).write_text('exit 1')
+    elif operation == 'dirty':
+        (Path(grant['path'])/'value.py').write_text('x=2')
+    elif operation in ('crash','expire'):
+        util.mutate_json(jobs._path(),lambda data:data['jobs'][ticket].update(
+            {'state':'running'} if operation == 'crash' else {'created':1}))
+    jobs.consume()
+    assert jobs.consume() is None
+    assert jobs.inspect_job(grant,ticket)['state'] == expected
+    assert 'secret-output' not in jobs._path().read_text()
+    assert len(attempted) == int(operation in ('publish','fail','timeout','stop'))
+    if attempted:
+        assert attempted[0][-1] == receipt['commit']
+
+
+def test_denied_queue_has_no_job(release_request,monkeypatch):
+    from armada import release_jobs as jobs
+    with tools.DevelopmentTools(release_request, lambda:False) as broker:
+        monkeypatch.setattr(dev,'confirm',lambda *a:False)
+        with pytest.raises(ValueError,match='declined'):
+            broker.call('queue_release',dict(version='1.0.0',commit=broker.base))
+        assert not jobs._path().exists()
+
+
 def test_cancel_and_owner_denial(project,monkeypatch):
     broker = tools.DevelopmentTools(request(project),lambda:True)
     with pytest.raises(ValueError):

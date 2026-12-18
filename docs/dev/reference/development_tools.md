@@ -18,4 +18,4 @@ Turn-scoped managed development, with separate local commit and release approval
 - `DevelopmentTools.tools(self)` — —
 - `DevelopmentTools.call(self, name, arguments)` — —
 - `DevelopmentTools._commit(self, summary)` — —
-- `DevelopmentTools._release(self, version, commit)` — —
+- `DevelopmentTools._release(self, version, commit, *, queued=False)` — —

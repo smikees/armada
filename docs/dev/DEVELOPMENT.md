@@ -4,7 +4,8 @@ Only the authenticated desktop streaming handler parses **/develop project reque
 It snapshots a machine grant generation before admission. The coordinator rechecks
 it after admission and uses ManagedTools in place of native tools. Jobs retain their
 existing sealed job policy. A coordinator receives no implicit grant. File-scoped agents
-are ineligible. A cancellation or changed grant stops the guest and publisher.
+are ineligible. Ending a turn closes its guest and synchronous publisher. An explicitly
+approved independent release survives that turn. Revoking the grant stops either mode.
 
 Settings stores grants in development.json under the private machine data directory.
 The last 2,000 events are retained globally and Settings displays the latest 50 for the
@@ -30,15 +31,30 @@ reviewed code as the owner. Never approve a commit based only on the agent's sum
 
 ## Release integration
 
-Install a reviewed copy of [the maintenance publisher](../../tools/maintenance_publisher.ps1)
-under the private ARMADA data directory in publishers. Set the three machine-specific
-values in the private copy, using an existing pinned Python environment and the
-owner's FTPS deployment helper. The helper must target the approved checkout and
-preserve backups. No credentials belong in the script. Re-grant after changing the
-script. Other projects may use a private PowerShell entry point accepting Repository,
+On the Windows owner desktop, review the [maintenance publisher](../../tools/maintenance_publisher.ps1)
+and install from a trusted clean source tree with a separate pinned Python environment.
+Use **python tools/configure_release_host.py --checkout CLONE --credential FILE --host HOST --remote ROOT**.
+CLONE is a different owner-only standalone main checkout. FILE is a Windows account-bound
+PSCredential export. Use the certificate hostname and a verified existing site root.
+The installer creates a new private publisher folder per reviewed source revision. It never
+sets grants. Keep the environment, signing key, publisher directory and machine state
+outside all agent shares. Use the default machine data directory for both processes.
+Run the generated publish.ps1 with -Repository, -Version, -Commit and -Preflight first.
+Preflight checks the existing remote site without writing to it. Verify the helper hash.
+Re-grant through Settings after changing the script. Other projects may use a private PowerShell entry point accepting Repository,
 Version and Commit, with a nonzero exit status on any incomplete step.
 Use only signed scripts where required by local policy. For ARMADA, review the
 [release procedure](RELEASING.md) and complete the release evidence after verification.
+
+Start **python -I worker.py serve** with that interpreter from the private folder at
+owner sign-in. Use **status** for sanitized receipts or **once** for one polling cycle.
+Run only the trusted copy. A direct development turn can call **queue_release** to
+request a separate native approval. Save its id. **release_status** and **cancel_release**
+are limited to that same grant. A waiting ticket expires after one hour. Recheck
+the release tag, asset hashes, website and backups after failures or interrupted
+publication. Never issue a blind retry. Incomplete work is not success. The private
+worker serializes imports and releases. An interrupted ticket cannot be replayed.
+Website rollback restores changed files only, and never retracts GitHub assets.
 
 Codex and Claude use the managed server with extended tool timeouts. Gemini uses
 its existing managed ACP transport. External CLI deadlines may interrupt long
