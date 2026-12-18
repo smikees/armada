@@ -172,6 +172,8 @@ class DevelopmentTools(ManagedTools):
                 + str(review_file) + '\n' + ascii(paths)[:600])
             with util.file_lock(util.data_dir() / 'development-import'):
                 self._authorize()
+                from . import release_jobs
+                release_jobs.check_available(self.grant)
                 if head(self.repo) != self.base:
                     raise ValueError('Checkout changed during review.')
                 review(self.repo, patch)
@@ -203,6 +205,8 @@ class DevelopmentTools(ManagedTools):
             'It may push main, build, sign and publish publicly. Approve only after reviewing this exact commit.')
         with util.file_lock(util.data_dir() / 'development-import'):
             self._authorize()
+            from . import release_jobs
+            release_jobs.check_available(self.grant, version)
             if head(self.repo) != commit:
                 raise ValueError('Source changed during release review.')
             self.published = True

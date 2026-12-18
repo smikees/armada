@@ -32,6 +32,8 @@ def install(target, repo, python, credential, host, remote):
             raise ValueError('Review and commit outstanding changes first.')
     if not (repo/'.git').is_dir() or ROOT == repo:
         raise ValueError('Provide a separate owner-private standalone clone.')
+    if any((p/'realm.json').exists() for p in (target, *target.parents, repo, *repo.parents)):
+        raise ValueError('Keep releases outside every realm.')
     if not credential.is_file() or not python.is_file():
         raise ValueError('Check the credential file and interpreter.')
     if any(p.is_relative_to(repo) for p in (credential, python)):

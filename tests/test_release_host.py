@@ -69,3 +69,31 @@ def test_bind():
     assert render("'__ROOT__'",{'ROOT':"it's"}) == "'it''s'"
     with pytest.raises(ValueError):
         render(template,{'ROOT':'x\ny'})
+
+
+def test_private_host_install(tmp_path, monkeypatch):
+    from tools import configure_release_host as setup
+    src, dest = tmp_path/'trusted', tmp_path/'publisher'
+    repo = tmp_path/'dev'/'app'
+    (repo/'.git').mkdir(parents=True)
+    key = repo.parent/'MATCAP-private'/'update-signing.key'
+    key.parent.mkdir()
+    key.write_text('fixture')
+    cred = tmp_path/'credential.xml'
+    cred.write_text('secret-value-not-for-copy')
+    (src/'armada').mkdir(parents=True)
+    (src/'tools').mkdir()
+    (src/'armada'/'release_jobs.py').write_text('# test')
+    for name in ('maintenance_publisher.ps1','website_release.py'):
+        (src/'tools'/name).write_bytes((setup.ROOT/'tools'/name).read_bytes())
+    monkeypatch.setattr(setup,'ROOT',src)
+    monkeypatch.setattr(setup.subprocess,'check_output',
+        lambda cmd,**kw:b'armada/release_jobs.py\0' if 'ls-files' in cmd else b'')
+    def install():
+        setup.install(dest,repo,Path(__file__),cred,'example.invalid','/public')
+    install()
+    publisher = (dest/'publish.ps1').read_text(encoding='utf-8-sig')
+    assert str(repo) in publisher and 'secret-value-not-for-copy' not in publisher
+    assert '__WEBSITE_HASH__' not in publisher and (dest/'worker.py').exists()
+    with pytest.raises(FileExistsError):
+        install()

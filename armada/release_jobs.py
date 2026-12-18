@@ -36,6 +36,15 @@ def _check(grant, version, commit):
         raise ValueError('A publisher, numeric version and full commit are required.')
 
 
+def check_available(grant, version=None, *, data=None):
+    """Prevent a synchronous request or another import from overtaking a queued release."""
+    for old in (data if data is not None else _read()).get('jobs', {}).values():
+        if (Path(old['grant']['path']) == Path(grant['path']) and
+                (old['state'] in ('queued','running','stopping') or
+                 (old['version'] == version and old['state'] in ('succeeded','interrupted')))):
+            raise ValueError('Review the existing release before scheduling another.')
+
+
 def submit(context, grant, version, commit, authorize):
     """Only call after a separate desktop approval for this exact queued release."""
     _check(grant, version, commit)
@@ -47,11 +56,7 @@ def submit(context, grant, version, commit, authorize):
 
     def add(data):
         jobs = data.setdefault('jobs', {})
-        for old in jobs.values():
-            if (old['grant']['path'] == grant['path'] and
-                    (old['state'] in ('queued','running','stopping') or
-                     (old['version'] == version and old['state'] in ('succeeded','interrupted')))):
-                raise ValueError('Review the existing release before scheduling another.')
+        check_available(grant, version, data=data)
         authorize()
         jobs[ticket] = job
     with util.file_lock(util.data_dir()/'development-import'):

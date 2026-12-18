@@ -203,6 +203,10 @@ def test_durable_release(release_request, monkeypatch, operation, expected):
     receipt = enqueue(req)
     ticket = receipt['id']
     assert receipt['state'] == 'queued' and 'root' not in receipt
+    with pytest.raises(ValueError,match='existing'):
+        jobs.check_available(grant, '1.0.0')
+    with pytest.raises(ValueError,match='existing'):
+        jobs.check_available(grant)
     with pytest.raises(ValueError,match='Unknown'):
         jobs.inspect_job({**grant, 'id':'other'}, ticket, cancel=True)
     with pytest.raises(ValueError,match='existing'):
@@ -221,6 +225,10 @@ def test_durable_release(release_request, monkeypatch, operation, expected):
     jobs.consume()
     assert jobs.consume() is None
     assert jobs.inspect_job(grant,ticket)['state'] == expected
+    jobs.check_available(grant)
+    if expected in ('succeeded','interrupted'):
+        with pytest.raises(ValueError,match='existing'):
+            jobs.check_available(grant,'1.0.0')
     assert 'secret-output' not in jobs._path().read_text()
     assert len(attempted) == int(operation in ('publish','fail','timeout','stop'))
     if attempted:

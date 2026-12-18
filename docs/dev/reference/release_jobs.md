@@ -22,6 +22,10 @@ Owner-approved release tickets stored outside realms, consumed by a separate hos
 
 —
 
+### `check_available(grant, version=None, *, data=None)`
+
+Prevent a synchronous request or another import from overtaking a queued release.
+
 ### `submit(context, grant, version, commit, authorize)`
 
 Only call after a separate desktop approval for this exact queued release.
