@@ -97,3 +97,25 @@ def test_private_host_install(tmp_path, monkeypatch):
     assert '__WEBSITE_HASH__' not in publisher and (dest/'worker.py').exists()
     with pytest.raises(FileExistsError):
         install()
+
+def test_worker_only_has_no_publisher_or_host_bindings(tmp_path, monkeypatch):
+    from tools import configure_release_host as setup
+    src = tmp_path / 'trusted'
+    (src / 'armada').mkdir(parents=True)
+    (src / 'armada/release_jobs.py').write_text('def main(): return 0')
+    (src / 'armada/private.txt').write_text('untracked')
+    monkeypatch.setattr(setup, 'ROOT', src)
+    target = tmp_path / 'private'
+    monkeypatch.setattr(setup.subprocess, 'check_output', lambda *args, **kw: b'dirty')
+    with pytest.raises(ValueError, match='commit'):
+        setup.install_worker(target)
+    assert not target.exists()
+    monkeypatch.setattr(setup.subprocess, 'check_output',
+                        lambda cmd, **kw: b'armada/release_jobs.py' if 'ls-files' in cmd else b'')
+    with pytest.raises(ValueError, match='outside'):
+        setup.install_worker(src / 'bad')
+    setup.install_worker(target)
+    assert {p.relative_to(target).as_posix() for p in target.rglob('*') if p.is_file()} == {
+        'worker.py', 'armada/release_jobs.py'}
+    with pytest.raises(FileExistsError):
+        setup.install_worker(target)

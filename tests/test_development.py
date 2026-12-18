@@ -413,3 +413,39 @@ def test_no_host_fallback_if_sandbox_fails(project,monkeypatch):
         broker.call('sandbox_command',dict(command='Write-Output fixture'))
     assert broker.box is None
     assert dev.status(req.context.realm.root)['events'][0]['action']=='sandbox_command failed'
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Requires the native PowerShell publisher process')
+@pytest.mark.parametrize('operation', ['finish', 'cancel', 'revoke'])
+def test_private_publisher_process_after_chat(project, operation):
+    """Use synthetic policy and a real, local-only PowerShell child in the isolated test home."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from armada import release_jobs as jobs
+    publisher = util.data_dir() / 'publishers' / 'rehearsal.ps1'
+    publisher.parent.mkdir(parents=True, exist_ok=True)
+    publisher.write_text(
+        "param($Repository,$Version,$Commit)\n"
+        "if ($Version -ne '1.0.0' -or !(Test-Path -LiteralPath $Repository)) { exit 3 }\n"
+        "Set-Content -LiteralPath (Join-Path $PSScriptRoot 'start') -Value $Commit -Encoding Ascii\n"
+        + ('' if operation == 'finish' else 'Start-Sleep -Seconds 30\n')
+        + "Set-Content -LiteralPath (Join-Path $PSScriptRoot 'end') -Value $Version\n")
+    req = request(project, publisher=str(publisher))
+    grant = req.development
+    receipt = enqueue(req)  # Leaves the development turn before the service starts.
+    assert receipt['state'] == 'queued'
+    marker = publisher.with_name('start')
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(jobs.consume)
+        deadline = time.monotonic() + 15
+        while not marker.exists() and not future.done() and time.monotonic() < deadline:
+            time.sleep(.05)
+        if operation == 'cancel':
+            jobs.inspect_job(grant, receipt['id'], cancel=True)
+        elif operation == 'revoke':
+            dev.change(req.context.realm.root, dict(action='revoke', id=grant['id']))
+        result = future.result(timeout=15)
+    assert result['state'] == ('succeeded' if operation == 'finish' else 'interrupted')
+    assert marker.read_text().strip() == receipt['commit']
+    assert publisher.with_name('end').exists() == (operation == 'finish')
+    assert jobs.consume() is None

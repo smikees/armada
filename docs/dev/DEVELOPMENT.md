@@ -52,6 +52,12 @@ Version and Commit, with a nonzero exit status on any incomplete step.
 Use only signed scripts where required by local policy. For ARMADA, review the
 [release procedure](RELEASING.md) and complete the release evidence after verification.
 
+To provision the service before credentials are available, use
+**python tools/configure_release_host.py --worker-only** from the clean trusted
+snapshot. This creates a separate versioned worker without a publishing script.
+Use one worker installation at a time. This does not enable the isolated provider
+account, sign-in startup, grants or publication.
+
 Start **python -I worker.py serve** with that interpreter from the private folder at
 owner sign-in. Use **status** for sanitized receipts or **once** for one polling cycle.
 Run only the trusted copy. A direct development turn can call **queue_release** to
