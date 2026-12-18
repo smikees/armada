@@ -85,7 +85,21 @@ def test_upgrade_checks_before_mutation_and_verifies_before_publishing_marker():
     prepare = ISS[ISS.index('function PrepareToInstall'):ISS.index('procedure VerifyInstalledPayload')]
     assert 'StopArmada(' not in prepare and 'check-install-files.ps1' in prepare
     assert 'BeforeInstall: VerifyInstalledPayload' in ISS
-    assert 'Excludes: "installed.json"' in ISS
+    assert r'Excludes: "\installed.json,__pycache__,*.pyc,*.pyo"' in ISS
+
+
+def test_installer_inventory_omits_smoke_caches_and_only_the_root_marker(tmp_path):
+    payload = ['armada/main.py', 'python/Lib/site-packages/lib/code.py', 'assets/installed.json',
+               'docs/cache.pyc.txt', 'python/python314.zip']
+    private = ['installed.json', 'armada/__pycache__/main.cpython-314.pyc',
+               'python/Lib/site-packages/lib/__PyCache__/debug.txt', 'legacy.PYC', 'nested/legacy.pyo']
+    for name in payload + private:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'synthetic')
+    files = _build()._payload_files(tmp_path)
+    assert sorted(p.relative_to(tmp_path).as_posix() for p in files) == sorted(payload)
+    assert all((tmp_path / name).is_file() for name in private)
 
 
 def test_webview2_is_installed_when_missing():

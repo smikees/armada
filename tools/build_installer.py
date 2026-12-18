@@ -380,6 +380,20 @@ def _iscc() -> Path:
     sys.exit("Inno Setup's compiler (ISCC.exe) wasn't found — install Inno Setup 7 (winget install --id JRSoftware.InnoSetup.7 -e)")
 
 
+def _payload_files(stage_dir: Path):
+    # Match the recursive Inno [Files] exclusions. Native probes import both
+    # the app and dependencies, leaving bytecode with absolute build paths.
+    for path in sorted(stage_dir.rglob('*')):
+        relative = path.relative_to(stage_dir)
+        if relative.as_posix().lower() == 'installed.json':
+            continue  # The root marker is installed separately, after verification.
+        if any(part.lower() == '__pycache__' or part.lower().endswith(('.pyc', '.pyo'))
+               for part in relative.parts):
+            continue
+        if path.is_file():
+            yield path
+
+
 def compile_installer(stage_dir: Path, ver: str, *, allow_unsigned: bool = False) -> Path:
     from tools import sign_windows
     config = None if allow_unsigned else sign_windows.configuration()
@@ -391,8 +405,7 @@ def compile_installer(stage_dir: Path, ver: str, *, allow_unsigned: bool = False
         'format': 1, 'files': [
             {'path': p.relative_to(stage_dir).as_posix(),
              'sha256': hashlib.sha256(p.read_bytes()).hexdigest()}
-            for p in sorted(stage_dir.rglob('*'))
-            if p.is_file() and p.relative_to(stage_dir).as_posix() != 'installed.json'
+            for p in _payload_files(stage_dir)
         ]})
     DIST.mkdir(exist_ok=True)
     iscc = _iscc()
